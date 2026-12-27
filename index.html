@@ -37,7 +37,7 @@
     .status-bar {
       font-size: 0.82rem; color: var(--muted); margin-bottom: 14px;
       padding: 8px 12px; border-radius: 8px; background: rgba(14,22,38,0.75);
-      border: 1px solid rgba(148,163,184,0.16);
+      border: 1px solid rgba(148,163,184,0.16); word-break: break-word;
     }
     .status-bar.err { color: var(--warn); border-color: rgba(251,191,36,0.45); }
     .roster { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
@@ -92,7 +92,6 @@
   </div>
 
   <script>
-    // Ganti dengan URL CSV hasil "File -> Share -> Publish to web -> CSV"
     const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRPlt9w84HslsFmzIf31PYOQKinGekpQJKKVM40FYkQgL4ZEKDbEotYlrwxTeR_3iVST1rZfA-xfxys/pub?output=csv";
 
     const FALLBACK_SANTRI = [
@@ -109,16 +108,26 @@
     let dataSantri = FALLBACK_SANTRI.slice();
     let aktif = 0;
 
-    const clamp = v => Math.max(0, Math.min(100, Number(v) || 0));
+    const clamp = v => Math.max(0, Math.min(100, Number(String(v ?? "").replace(",", ".")) || 0));
 
-    function parseCSV(text) {
+    function detectDelimiter(text) {
+      const firstLine = (text.split(/\r?\n/).find(l => l.trim() !== "") || "");
+      const commas = (firstLine.match(/,/g) || []).length;
+      const semis = (firstLine.match(/;/g) || []).length;
+      const tabs = (firstLine.match(/\t/g) || []).length;
+      if (tabs > commas && tabs >= semis) return "\t";
+      if (semis > commas) return ";";
+      return ",";
+    }
+
+    function parseDelimited(text, delim) {
       const rows = [];
       let row = [], cur = "", inQuotes = false;
       for (let i = 0; i < text.length; i++) {
         const ch = text[i], next = text[i + 1];
         if (ch === '"' && inQuotes && next === '"') { cur += '"'; i++; }
         else if (ch === '"') { inQuotes = !inQuotes; }
-        else if (ch === "," && !inQuotes) { row.push(cur); cur = ""; }
+        else if (ch === delim && !inQuotes) { row.push(cur); cur = ""; }
         else if ((ch === "\n" || ch === "\r") && !inQuotes) {
           if (ch === "\r" && next === "\n") i++;
           row.push(cur);
@@ -127,30 +136,52 @@
         } else { cur += ch; }
       }
       if (cur.length || row.length) { row.push(cur); rows.push(row); }
-      if (!rows.length) return [];
+      return rows;
+    }
 
-      const headers = rows[0].map(h => h.trim().toLowerCase());
+    function findHeaderIndex(rows) {
+      const keywords = ["name", "nama", "santri", "kelas", "class", "rank", "reading", "listening", "writing", "speaking", "baca", "tulis", "bicara"];
+      let bestIdx = 0, bestScore = -1;
+      for (let i = 0; i < Math.min(rows.length, 6); i++) {
+        const cells = rows[i].map(c => c.trim().toLowerCase());
+        const score = cells.reduce((acc, c) => acc + (keywords.some(k => c.includes(k)) ? 1 : 0), 0);
+        if (score > bestScore) { bestScore = score; bestIdx = i; }
+      }
+      return bestIdx;
+    }
+
+    function parseCSV(text) {
+      const delim = detectDelimiter(text);
+      const rows = parseDelimited(text, delim);
+      if (!rows.length) return { items: [], headers: [], delim };
+
+      const headerIdx = findHeaderIndex(rows);
+      const headers = rows[headerIdx].map(h => h.replace(/^\uFEFF/, "").trim().toLowerCase());
+
       const pick = (r, keys, fallback = "") => {
         for (const k of keys) {
-          const idx = headers.indexOf(k);
-          if (idx !== -1 && r[idx] !== undefined) return r[idx].trim();
+          let idx = headers.indexOf(k);
+          if (idx === -1) idx = headers.findIndex(h => h.includes(k));
+          if (idx !== -1 && r[idx] !== undefined && String(r[idx]).trim() !== "") return String(r[idx]).trim();
         }
         return fallback;
       };
 
-      return rows.slice(1).map((r, i) => ({
-        no: pick(r, ["no", "id"], String(i + 1)),
-        name: pick(r, ["name", "nama", "santri"], `Santri ${i + 1}`),
-        class: pick(r, ["class", "kelas", "rank", "tier"], "-"),
-        reading: pick(r, ["reading", "baca"], 0),
-        listening: pick(r, ["listening", "sima", "menyimak"], 0),
-        writing: pick(r, ["writing", "tulis"], 0),
-        speaking: pick(r, ["speaking", "bicara", "muhadatsah"], 0),
-        strengths: pick(r, ["strengths", "kelebihan", "kekuatan"], "-"),
-        weaknesses: pick(r, ["weaknesses", "kekurangan", "catatan"], "-"),
-        penalty: pick(r, ["penalty", "pelanggaran", "sanksi"], "Tidak ada"),
-        achievement: pick(r, ["achievement", "prestasi", "capaian"], "-")
+      const items = rows.slice(headerIdx + 1).map((r, i) => ({
+        no: pick(r, ["no", "id", "nomor"], String(i + 1)),
+        name: pick(r, ["name", "nama", "santri", "nama lengkap", "student"], `Santri ${i + 1}`),
+        class: pick(r, ["class", "kelas", "rank", "tier", "level", "tingkat"], "-"),
+        reading: pick(r, ["reading", "baca", "qiraah", "mutholaah"], 0),
+        listening: pick(r, ["listening", "sima", "menyimak", "istima"], 0),
+        writing: pick(r, ["writing", "tulis", "insya", "imla"], 0),
+        speaking: pick(r, ["speaking", "bicara", "muhadatsah", "kalam"], 0),
+        strengths: pick(r, ["strengths", "kelebihan", "kekuatan", "keunggulan"], "-"),
+        weaknesses: pick(r, ["weaknesses", "kekurangan", "catatan", "kelemahan"], "-"),
+        penalty: pick(r, ["penalty", "pelanggaran", "sanksi", "poin minus"], "Tidak ada"),
+        achievement: pick(r, ["achievement", "prestasi", "capaian", "hafalan"], "-")
       }));
+
+      return { items, headers, delim };
     }
 
     function setStatus(msg, isErr = false) {
@@ -231,11 +262,12 @@
         const res = await fetch(`${CSV_URL}${sep}_t=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const csvText = await res.text();
-        const parsed = parseCSV(csvText);
-        if (!parsed.length) throw new Error("CSV kosong");
-        dataSantri = parsed;
+        const { items, headers, delim } = parseCSV(csvText);
+        if (!items.length) throw new Error("CSV kosong");
+        dataSantri = items;
         aktif = 0;
-        setStatus(`Tersinkronisasi dengan Google Sheets (${parsed.length} data) — ${new Date().toLocaleTimeString("id-ID")}`);
+        const headerPreview = headers.filter(Boolean).join(" | ") || "(kosong)";
+        setStatus(`Tersinkronisasi (${items.length} data, delim "${delim}") — Header: ${headerPreview} — ${new Date().toLocaleTimeString("id-ID")}`);
       } catch (err) {
         dataSantri = FALLBACK_SANTRI.slice();
         aktif = 0;
