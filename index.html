@@ -1,0 +1,61 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>STATUS WINDOW - Santri</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; background: #0f172a; color: #e2e8f0; }
+    button { padding: 8px 14px; margin: 4px; cursor: pointer; border-radius: 6px; border: 1px solid #38bdf8; background: #1e293b; color: #fff; }
+    .box { border: 1px solid #38bdf8; border-radius: 10px; padding: 16px; margin-top: 12px; background: #1e293b; }
+  </style>
+</head>
+<body>
+  <h2>STATUS WINDOW</h2>
+  <div id="status" style="color:#fbbf24; margin-bottom:8px;"></div>
+  <div id="daftar"></div>
+
+  <div class="box" id="detail">Klik nama santri di atas untuk buka Status Window.</div>
+
+  <script>
+    const linkSheet = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRPlt9w84HslsFmzIf31PYOQKinGekpQJKKVM40FYkQgL4ZEKDbEotYlrwxTeR_3iVST1rZfA-xfxys/pub?output=csv";
+
+    fetch(linkSheet)
+      .then(r => r.text())
+      .then(teks => {
+        // Mulai dari baris ke-3 (index 2) karena baris 1 judul STATUS WINDOW, baris 2 header kolom
+        const baris = teks.trim().split(/\r?\n/).slice(2);
+        const wadah = document.getElementById("daftar");
+        wadah.innerHTML = "";
+        let adaData = false;
+
+        baris.forEach(b => {
+          const k = b.split(",");
+          const nama = (k[1] || "").trim();
+          if (!nama) return; // lewati baris yang namanya masih kosong
+          adaData = true;
+
+          const tombol = document.createElement("button");
+          tombol.textContent = nama + (k[2] ? " [" + k[2].trim() + "]" : "");
+          tombol.onclick = () => {
+            document.getElementById("detail").innerHTML = `
+              <h3>${nama} (${k[2] || "-"})</h3>
+              <p><b>Reading:</b> ${k[3] || "-"} | <b>Listening:</b> ${k[4] || "-"} | <b>Writing:</b> ${k[5] || "-"} | <b>Speaking:</b> ${k[6] || "-"}</p>
+              <p><b>Strengths:</b> ${k[7] || "-"}</p>
+              <p><b>Weaknesses:</b> ${k[8] || "-"}</p>
+              <p><b>Penalty:</b> ${k[9] || "-"}</p>
+              <p><b>Achievement:</b> ${k[10] || "-"}</p>
+            `;
+          };
+          wadah.appendChild(tombol);
+        });
+
+        if (!adaData) {
+          document.getElementById("status").textContent = "Sheet terhubung, tapi kolom Name di baris 3 ke bawah masih kosong.";
+        }
+      })
+      .catch(() => {
+        document.getElementById("status").textContent = "Gagal baca Sheet dari file lokal. Upload ke GitHub & Vercel agar terbaca online.";
+      });
+  </script>
+</body>
+</html>
